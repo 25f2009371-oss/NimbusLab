@@ -98,9 +98,7 @@ function App() {
     setTenants(t.tenants || []);
     setPolicy(p.allocation_policy || "Best-Fit");
 
-    if (!tenantId && t.tenants?.length) {
-      setTenantId(String(t.tenants[0].id));
-    }
+
   };
 
   const loadPageData = async selectedPage => {
@@ -145,6 +143,12 @@ function App() {
       loadPageData(page).catch(e => setError(e.message));
     }
   }, [page, tenantId]);
+
+  useEffect(() => {
+  if (!tenantId && tenants.length > 0) {
+    setTenantId(String(tenants[0].id));
+  }
+}, [tenants, tenantId]);
 
   const runningVMs = vms.filter(
     vm => vm.status === "Running"
