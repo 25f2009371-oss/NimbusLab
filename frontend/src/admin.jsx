@@ -5,10 +5,9 @@ import {
   ShieldCheck, ArrowLeft, CheckCircle2, AlertTriangle,
   Settings, Save
 } from "lucide-react";
-import "./Admin.css";
+import "./admin.css";
 
-const API = "http://localhost:5000";
-
+const API = import.meta.env.VITE_API_URL || "http://localhost:5000";
 function CapacityBar({ label, used, total, unit }) {
   const percentage = total ? Math.round((used / total) * 100) : 0;
 

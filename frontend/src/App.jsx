@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import Admin from "./Admin";
+import Admin from "./admin";
 import {
   LayoutDashboard, Server, Monitor, Users, CreditCard, Activity,
   Settings, Search, Plus, Cpu, MemoryStick, Cloud, CheckCircle2,
@@ -7,8 +7,7 @@ import {
 } from "lucide-react";
 import "./App.css";
 
-const API = "http://localhost:5000";
-const OS_LIST = ["Ubuntu 22.04", "Ubuntu 24.04", "Debian 12", "Windows Server 2022"];
+const API = import.meta.env.VITE_API_URL || "http://localhost:5000";const OS_LIST = ["Ubuntu 22.04", "Ubuntu 24.04", "Debian 12", "Windows Server 2022"];
 const TENANT_ID_FALLBACK = "";
 
 const nav = [

@@ -1,7 +1,5 @@
 
 require("dotenv").config();
-const { spawn } = require("child_process");
-const path = require("path");
 const express = require("express");
 const cors = require("cors");
 const { Pool } = require("pg");
@@ -816,24 +814,7 @@ app.get("/api/events", async (req, res) => {
         });
     }
 });
-
-
-app.listen(PORT, () => {
-    console.log(`NimbusLab backend running at http://localhost:${PORT}`);
-
-    const frontendPath = path.join(__dirname, "../frontend");
-
-    const frontend = spawn(
-        "npm",
-        ["run", "dev", "--", "--host", "127.0.0.1"],
-        {
-            cwd: frontendPath,
-            stdio: "inherit",
-            shell: true
-        }
-    );
-
-    frontend.on("error", (error) => {
-        console.error("Could not start frontend:", error.message);
-    });
+app.listen(PORT, "0.0.0.0", () => {
+    console.log(`NimbusLab backend running on port ${PORT}`);
 });
+
