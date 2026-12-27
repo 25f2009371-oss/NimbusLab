@@ -22,9 +22,10 @@ app.get("/", (req, res) => {
 
 // Health check
 app.get("/health", (req, res) => {
-    res.json({
-        status: "OK",
-        message: "NimbusLab server is working"
+    res.status(200).json({
+        roll_no: "2500321540051",
+        problem: "Nimbus Lab",
+        commit: process.env.COMMIT_SHA || "Deployed"
     });
 });
 
