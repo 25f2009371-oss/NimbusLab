@@ -191,3 +191,5 @@ For Azure App Service, deploy the backend package, install its dependencies and 
 - Do not delete existing useful documentation without a reason.
 - Keep documentation consistent with the actual source code.
 - Before completing any coding task, check whether README.md or ARCHITECTURE.md needs updating.
+
+Deployed on-> https://nimbus-lab-75d6-git-main-krishnavani1838-1024.vercel.app/
