@@ -152,6 +152,44 @@ app.get("/api/tenants", async (req, res) => {
     }
 });
 
+// Create a new tenant
+app.post("/api/tenants", async (req, res) => {
+    try {
+        const name = typeof req.body.name === "string"
+            ? req.body.name.trim()
+            : "";
+
+        if (!name) {
+            return res.status(400).json({
+                status: "ERROR",
+                message: "Tenant name is required"
+            });
+        }
+
+        const id = randomUUID();
+
+        const result = await pool.query(`
+            INSERT INTO "Tenant" (id, name)
+            VALUES ($1, $2)
+            RETURNING id, name
+        `, [id, name]);
+
+        res.status(201).json({
+            status: "OK",
+            message: "Tenant created successfully",
+            tenant: result.rows[0]
+        });
+
+    } catch (error) {
+        console.error("Tenant creation error:", error.message);
+
+        res.status(500).json({
+            status: "ERROR",
+            message: "Could not create tenant"
+        });
+    }
+});
+
 
 
 // Get current allocation policy
