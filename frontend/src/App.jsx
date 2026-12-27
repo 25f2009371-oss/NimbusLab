@@ -1,352 +1,411 @@
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Admin from "./Admin";
-
 import {
-  LayoutDashboard, Server, Monitor, Users, CreditCard,
-  Activity, Settings, Search, Bell, Plus, Cpu, MemoryStick,
-  HardDrive, ArrowUpRight, MoreHorizontal, Cloud,
-  CheckCircle2, CirclePause, AlertCircle, ChevronDown,
-  Zap, Menu
+  LayoutDashboard, Server, Monitor, Users, CreditCard, Activity,
+  Settings, Search, Plus, Cpu, MemoryStick, Cloud, CheckCircle2,
+  CirclePause, AlertCircle, RefreshCw, ArrowUpRight, Zap
 } from "lucide-react";
 import "./App.css";
 
-const hosts = [
-  { name: "host-01", cpu: 72, ram: 68, vms: 8, status: "Healthy" },
-  { name: "host-02", cpu: 54, ram: 81, vms: 6, status: "Healthy" },
-  { name: "host-03", cpu: 89, ram: 75, vms: 9, status: "High Load" },
-  { name: "host-04", cpu: 31, ram: 42, vms: 4, status: "Healthy" },
+const API = "http://localhost:5000";
+const OS_LIST = ["Ubuntu 22.04", "Ubuntu 24.04", "Debian 12", "Windows Server 2022"];
+const TENANT_ID_FALLBACK = "";
+
+const nav = [
+  ["Overview", LayoutDashboard],
+  ["Hosts", Server],
+  ["Virtual Machines", Monitor],
+  ["Tenants", Users],
+  ["Billing", CreditCard],
+  ["Activity Logs", Activity],
+  ["Settings", Settings],
 ];
 
-const initialVMs = [
-  { id: "VM-001", name: "web-server-prod", tenant: "Acme Corp", host: "host-01", cpu: 4, ram: 8, os: "Ubuntu 24.04", status: "Running" },
-  { id: "VM-002", name: "database-main", tenant: "Acme Corp", host: "host-02", cpu: 8, ram: 16, os: "Ubuntu 22.04", status: "Running" },
-  { id: "VM-003", name: "dev-environment", tenant: "TechStart", host: "host-03", cpu: 2, ram: 4, os: "Debian 12", status: "Stopped" },
-  { id: "VM-004", name: "windows-test", tenant: "TechStart", host: "host-04", cpu: 4, ram: 8, os: "Windows Server 2022", status: "Running" },
-  { id: "VM-005", name: "analytics-engine", tenant: "DataWorks", host: "host-01", cpu: 4, ram: 8, os: "Ubuntu 24.04", status: "Running" },
-];
-
-const navigation = [
-  { label: "Overview", icon: LayoutDashboard },
-  { label: "Hosts", icon: Server },
-  { label: "Virtual Machines", icon: Monitor },
-  { label: "Tenants", icon: Users },
-  { label: "Billing", icon: CreditCard },
-  { label: "Activity Logs", icon: Activity },
-];
+const money = value => `₹${Number(value || 0).toFixed(2)}`;
+const duration = seconds => {
+  const totalMinutes = Math.floor(Number(seconds || 0) / 60);
+  return `${Math.floor(totalMinutes / 60)}h ${totalMinutes % 60}m`;
+};
 
 function App() {
-  const [activePage, setActivePage] = useState("Overview");
+  const [page, setPage] = useState("Overview");
+  const [hosts, setHosts] = useState([]);
+  const [vms, setVms] = useState([]);
+  const [tenants, setTenants] = useState([]);
   const [policy, setPolicy] = useState("Best-Fit");
+  const [billing, setBilling] = useState(null);
+  const [events, setEvents] = useState([]);
+  const [tenantId, setTenantId] = useState(TENANT_ID_FALLBACK);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState("");
+  const [error, setError] = useState("");
   const [search, setSearch] = useState("");
-  const [vms] = useState(initialVMs);
-  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [vmName, setVmName] = useState("");
+  const [vcpu, setVcpu] = useState("2");
+  const [ram, setRam] = useState("4");
+  const [os, setOs] = useState("Ubuntu 24.04");
+
+  const request = async (path, options = {}) => {
+    const response = await fetch(`${API}${path}`, {
+      ...options,
+      headers: { "Content-Type": "application/json", ...(options.headers || {}) }
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.message || `Request failed (${response.status})`);
+    return data;
+  };
+
+  const loadCore = async () => {
+    const [h, v, t, p] = await Promise.all([
+      request("/api/hosts"),
+      request("/api/vms"),
+      request("/api/tenants"),
+      request("/api/policy")
+    ]);
+    setHosts(h.hosts || []);
+    setVms(v.vms || []);
+    setTenants(t.tenants || []);
+    setPolicy(p.allocation_policy || "Best-Fit");
+    if (!tenantId && t.tenants?.length) setTenantId(String(t.tenants[0].id));
+  };
+
+  const loadPageData = async selectedPage => {
+    if (selectedPage === "Billing") {
+      const id = tenantId || tenants[0]?.id;
+      if (id) setBilling(await request(`/api/tenants/${id}/bill`));
+    }
+    if (selectedPage === "Activity Logs") {
+      const result = await request("/api/events");
+      setEvents(result.events || []);
+    }
+  };
+
+  const refresh = async () => {
+    try {
+      await loadCore();
+      await loadPageData(page);
+      setError("");
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    refresh();
+    const timer = setInterval(refresh, 10000);
+    return () => clearInterval(timer);
+  }, []);
+
+  useEffect(() => {
+    if (!loading) loadPageData(page).catch(e => setError(e.message));
+  }, [page, tenantId]);
 
   const runningVMs = vms.filter(vm => vm.status === "Running").length;
+  const totalCpu = hosts.reduce((sum, h) => sum + Number(h.used_vcpu || 0), 0);
+  const totalRam = hosts.reduce((sum, h) => sum + Number(h.used_ram || 0), 0);
+  const cpuCapacity = hosts.reduce((sum, h) => sum + Number(h.total_vcpu || 0), 0);
+  const ramCapacity = hosts.reduce((sum, h) => sum + Number(h.total_ram || 0), 0);
+  const filteredVMs = useMemo(() => vms.filter(vm =>
+    `${vm.name} ${vm.tenant_name || ""} ${vm.id}`.toLowerCase().includes(search.toLowerCase())
+  ), [vms, search]);
 
-  const filteredVMs = vms.filter(vm =>
-    `${vm.name} ${vm.tenant} ${vm.id}`
-      .toLowerCase()
-      .includes(search.toLowerCase())
-  );
+  const showMessage = (message, isError = false) => {
+    setNotice(message);
+    setError(isError ? message : "");
+  };
 
-  if (window.location.pathname === "/admin") {
-  return <Admin />;
-}
+  const changePolicy = async value => {
+    setBusy(true);
+    try {
+      const result = await request("/api/policy", {
+        method: "PATCH", body: JSON.stringify({ policy: value })
+      });
+      setPolicy(result.allocation_policy);
+      showMessage(`Allocation policy changed to ${result.allocation_policy}.`);
+    } catch (e) {
+      showMessage(e.message, true);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const createVM = async e => {
+    e.preventDefault();
+    setBusy(true);
+    try {
+      const result = await request("/api/vms", {
+        method: "POST",
+        body: JSON.stringify({
+          name: vmName.trim(), tenant_id: tenantId,
+          vcpu: Number(vcpu), ram_gb: Number(ram), os
+        })
+      });
+      setVmName("");
+      await loadCore();
+      showMessage(`VM created on ${result.allocated_host || "a host"}.`);
+    } catch (e2) {
+      showMessage(e2.message, true);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const vmAction = async (vm, action) => {
+    if (action === "terminate" &&
+        !window.confirm(`Terminate ${vm.name}? This cannot be undone.`)) return;
+    try {
+      const result = await request(`/api/vms/${vm.id}`, {
+        method: "PATCH", body: JSON.stringify({ action })
+      });
+      await loadCore();
+      showMessage(result.message || `VM ${action} completed.`);
+    } catch (e) {
+      showMessage(e.message, true);
+    }
+  };
+
+  const migrateVM = async vm => {
+    const target = window.prompt(
+      `Current host: ${vm.host_name}\nEnter target host ID (host-1, host-2, host-3, host-4):`
+    );
+    if (!target) return;
+    try {
+      const result = await request(`/api/vms/${vm.id}/migrate`, {
+        method: "POST", body: JSON.stringify({ target_host_id: target.trim() })
+      });
+      await loadCore();
+      showMessage(result.message);
+    } catch (e) {
+      showMessage(e.message, true);
+    }
+  };
+
+  if (window.location.pathname === "/admin") return <Admin />;
+  if (loading) return <div className="loading-screen">Loading NimbusLab...</div>;
+
+  const pageTitle = page === "Overview" ? "Infrastructure Overview" : page;
 
   return (
     <div className="app-shell">
-      <aside className={`sidebar ${sidebarOpen ? "sidebar-open" : ""}`}>
+      <aside className="sidebar">
         <div className="brand">
           <div className="brand-icon"><Cloud size={23} /></div>
-          <div>
-            <h2>NimbusLab</h2>
-            <span>MINI IaaS CONSOLE</span>
-          </div>
+          <div><h2>NimbusLab</h2><span>MINI IAAS CONSOLE</span></div>
         </div>
-
         <div className="nav-heading">WORKSPACE</div>
         <nav>
-          {navigation.map(({ label, icon: Icon }) => (
-            <button
-              key={label}
-              className={`nav-item ${activePage === label ? "active" : ""}`}
-              onClick={() => {
-                setActivePage(label);
-                setSidebarOpen(false);
-              }}
-            >
-              <Icon size={18} />
-              <span>{label}</span>
+          {nav.map(([label, Icon]) => (
+            <button key={label} className={`nav-item ${page === label ? "active" : ""}`}
+              onClick={() => { setPage(label); setNotice(""); }}>
+              <Icon size={18} /><span>{label}</span>
             </button>
           ))}
         </nav>
-
-        <div className="nav-heading settings-heading">PREFERENCES</div>
-        <button
-          className={`nav-item ${activePage === "Settings" ? "active" : ""}`}
-          onClick={() => setActivePage("Settings")}
-        >
-          <Settings size={18} />
-          <span>Settings</span>
-        </button>
-
         <div className="sidebar-bottom">
           <div className="cloud-status">
-            <div className="status-top">
-              <span className="online-dot" />
-              Infrastructure status
-            </div>
-            <p>All systems operational</p>
+            <div className="status-top"><span className="online-dot" /> Infrastructure status</div>
+            <p>{error ? "Check backend connection" : "Backend connected"}</p>
             <div className="status-line"><span /></div>
           </div>
-          <div className="profile">
-            <div className="avatar">A</div>
-            <div className="profile-info">
-              <strong>Administrator</strong>
-              <span>admin@nimbuslab.io</span>
-            </div>
-            <MoreHorizontal size={19} />
+          <div className="profile"><div className="avatar">A</div>
+            <div className="profile-info"><strong>Administrator</strong><span>admin@nimbuslab.io</span></div>
           </div>
         </div>
       </aside>
 
       <main className="main-content">
         <header className="topbar">
-          <div className="topbar-left">
-            <button className="mobile-menu" onClick={() => setSidebarOpen(!sidebarOpen)}>
-              <Menu size={21} />
-            </button>
-            <div className="breadcrumb">Workspace <span>/</span> {activePage}</div>
-          </div>
+          <div className="breadcrumb">Workspace <span>/</span> {page}</div>
           <div className="topbar-right">
             <div className="environment"><span /> Demo Environment</div>
-            <button className="icon-button"><Search size={18} /></button>
-            <button className="icon-button notification">
-              <Bell size={18} /><i />
-            </button>
-            <div className="top-avatar">A</div>
+            <button className="subtle-button" onClick={refresh}><RefreshCw size={15} /> Refresh</button>
           </div>
         </header>
 
         <div className="page-content">
           <section className="welcome-row">
-            <div>
-              <div className="eyebrow">CLOUD INFRASTRUCTURE</div>
-              <h1>{activePage === "Overview" ? "Infrastructure Overview" : activePage}</h1>
-              <p>Monitor and manage your virtual infrastructure from one place.</p>
-            </div>
-            <button className="primary-button" onClick={() => setActivePage("Virtual Machines")}>
+            <div><div className="eyebrow">CLOUD INFRASTRUCTURE</div><h1>{pageTitle}</h1>
+              <p>Monitor and manage your virtual infrastructure from one place.</p></div>
+            <button className="primary-button" onClick={() => setPage("Virtual Machines")}>
               <Plus size={17} /> Create Virtual Machine
             </button>
           </section>
 
-          {activePage === "Overview" ? (
-            <>
-              <section className="metric-grid">
-                <MetricCard
-                  title="Total Hosts"
-                  value="04"
-                  detail="Physical infrastructure"
-                  icon={Server}
-                  color="blue"
-                />
-                <MetricCard
-                  title="Virtual Machines"
-                  value={String(vms.length).padStart(2, "0")}
-                  detail={`${runningVMs} currently running`}
-                  icon={Monitor}
-                  color="purple"
-                />
-                <MetricCard
-                  title="vCPU Allocated"
-                  value="22 / 96"
-                  detail="Across all physical hosts"
-                  icon={Cpu}
-                  color="green"
-                />
-                <MetricCard
-                  title="RAM Allocated"
-                  value="44 GB"
-                  detail="Out of 128 GB physical"
-                  icon={MemoryStick}
-                  color="orange"
-                />
-              </section>
+          {(notice || error) && <div className="policy-info" style={{ marginBottom: 18, color: error ? "#c43e3e" : "#21865b" }}>
+            {error ? <AlertCircle size={17} /> : <CheckCircle2 size={17} />}<span>{notice || error}</span>
+          </div>}
 
-              <section className="dashboard-grid">
-                <div className="panel resource-panel">
-                  <div className="panel-header">
-                    <div>
-                      <h3>Host Resource Utilization</h3>
-                      <p>Physical host capacity and allocation</p>
-                    </div>
-                    <button className="subtle-button">All hosts <ChevronDown size={15} /></button>
-                  </div>
-
-                  <div className="host-list">
-                    {hosts.map(host => (
-                      <div className="host-row" key={host.name}>
-                        <div className="host-identity">
-                          <div className="host-icon"><Server size={18} /></div>
-                          <div>
-                            <strong>{host.name}</strong>
-                            <span>{host.vms} virtual machines</span>
-                          </div>
-                        </div>
-                        <div className="host-meters">
-                          <ResourceBar label="CPU" value={host.cpu} />
-                          <ResourceBar label="RAM" value={host.ram} />
-                        </div>
-                        <span className={`host-status ${host.status === "Healthy" ? "healthy" : "warning"}`}>
-                          {host.status}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-
-                  <div className="capacity-note">
-                    <Zap size={16} />
-                    <span>CPU overcommit ratio: <strong>1.5x</strong> · RAM overcommit: <strong>Disabled</strong></span>
-                  </div>
-                </div>
-
-                <div className="panel policy-panel">
-                  <div className="panel-header">
-                    <div>
-                      <h3>Placement Policy</h3>
-                      <p>VM allocation strategy</p>
-                    </div>
-                    <div className="policy-icon"><Settings size={19} /></div>
-                  </div>
-
-                  <label className="field-label">ACTIVE ALLOCATION STRATEGY</label>
-                  <div className="policy-options">
-                    {["Best-Fit", "First-Fit"].map(option => (
-                      <button
-                        key={option}
-                        onClick={() => setPolicy(option)}
-                        className={`policy-option ${policy === option ? "selected" : ""}`}
-                      >
-                        <span className="radio-dot" />
-                        <span>
-                          <strong>{option}</strong>
-                          <small>{option === "Best-Fit" ? "Minimize resource wastage" : "Select first available host"}</small>
-                        </span>
-                        {policy === option && <CheckCircle2 size={17} />}
-                      </button>
-                    ))}
-                  </div>
-
-                  <div className="policy-info">
-                    <AlertCircle size={16} />
-                    <span>This policy will be used when placing new virtual machines.</span>
-                  </div>
-                </div>
-              </section>
-
-              <section className="panel vm-panel">
-                <div className="panel-header">
-                  <div>
-                    <h3>Virtual Machines</h3>
-                    <p>Overview of provisioned instances</p>
-                  </div>
-                  <div className="table-actions">
-                    <div className="search-box">
-                      <Search size={16} />
-                      <input
-                        value={search}
-                        onChange={e => setSearch(e.target.value)}
-                        placeholder="Search VMs..."
-                      />
-                    </div>
-                    <button className="subtle-button" onClick={() => setActivePage("Virtual Machines")}>
-                      View all <ArrowUpRight size={15} />
-                    </button>
-                  </div>
-                </div>
-
-                <div className="table-wrap">
-                  <table>
-                    <thead>
-                      <tr>
-                        <th>INSTANCE</th>
-                        <th>TENANT</th>
-                        <th>HOST</th>
-                        <th>RESOURCES</th>
-                        <th>OPERATING SYSTEM</th>
-                        <th>STATUS</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {filteredVMs.map(vm => (
-                        <tr key={vm.id}>
-                          <td>
-                            <div className="vm-name">{vm.name}</div>
-                            <div className="vm-id">{vm.id}</div>
-                          </td>
-                          <td>{vm.tenant}</td>
-                          <td><span className="host-tag">{vm.host}</span></td>
-                          <td>{vm.cpu} vCPU · {vm.ram} GB</td>
-                          <td>{vm.os}</td>
-                          <td>
-                            <span className={`vm-status ${vm.status.toLowerCase()}`}>
-                              {vm.status === "Running" ? <CheckCircle2 size={14} /> : <CirclePause size={14} />}
-                              {vm.status}
-                            </span>
-                          </td>
-                        </tr>
-                      ))}
-                      {filteredVMs.length === 0 && (
-                        <tr><td colSpan="6" className="empty-row">No matching virtual machines.</td></tr>
-                      )}
-                    </tbody>
-                  </table>
-                </div>
-              </section>
-
-              <footer>
-                <span>NimbusLab · Mini IaaS Console</span>
-                <span>Frontend demo · Backend integration pending</span>
-              </footer>
-            </>
-          ) : (
-            <section className="panel placeholder-panel">
-              <div className="placeholder-icon"><Cloud size={28} /></div>
-              <h2>{activePage}</h2>
-              <p>This section is part of the NimbusLab dashboard. We will implement its functionality in the next frontend steps.</p>
-              <button className="primary-button" onClick={() => setActivePage("Overview")}>
-                <LayoutDashboard size={17} /> Back to Overview
-              </button>
+          {page === "Overview" && <>
+            <section className="metric-grid">
+              <Metric title="Total Hosts" value={hosts.length} detail="Physical infrastructure" icon={Server} />
+              <Metric title="Virtual Machines" value={vms.length} detail={`${runningVMs} currently running`} icon={Monitor} />
+              <Metric title="vCPU Allocated" value={`${totalCpu} / ${cpuCapacity}`} detail="Across all physical hosts" icon={Cpu} />
+              <Metric title="RAM Allocated" value={`${totalRam} GB`} detail={`Out of ${ramCapacity} GB physical`} icon={MemoryStick} />
             </section>
-          )}
+            <section className="dashboard-grid">
+              <div className="panel resource-panel">
+                <PanelHeader title="Host Resource Utilization" subtitle="Physical host capacity and allocation" />
+                {hosts.map(host => <HostRow key={host.id} host={host}
+                  vmCount={vms.filter(v => v.host_id === host.id && v.status !== "Terminated").length} />)}
+                <div className="capacity-note"><Zap size={16} /> CPU overcommit ratio: <strong>1.5x</strong> · RAM overcommit: <strong>Disabled</strong></div>
+              </div>
+              <div className="panel policy-panel">
+                <PanelHeader title="Placement Policy" subtitle="VM allocation strategy" />
+                <PolicyControl policy={policy} busy={busy} onChange={changePolicy} />
+              </div>
+            </section>
+            <VMTable vms={filteredVMs} search={search} setSearch={setSearch} compact />
+          </>}
+
+          {page === "Hosts" && <section className="panel">
+            <PanelHeader title="Physical Hosts" subtitle={`${hosts.length} registered infrastructure hosts`} />
+            <div className="host-cards">
+              {hosts.map(host => <div className="host-card" key={host.id}>
+                <div className="host-card-top"><Server size={22} /><span className="host-tag">{host.id}</span></div>
+                <h3>{host.name}</h3><p>{host.physical_cores} physical cores</p>
+                <div className="host-stat"><span>vCPU</span><strong>{host.used_vcpu} / {host.total_vcpu}</strong></div>
+                <Progress value={host.total_vcpu ? host.used_vcpu / host.total_vcpu * 100 : 0} />
+                <div className="host-stat"><span>RAM</span><strong>{host.used_ram} / {host.total_ram} GB</strong></div>
+                <Progress value={host.total_ram ? host.used_ram / host.total_ram * 100 : 0} />
+                <div className="host-stat"><span>Available vCPU</span><strong>{host.available_vcpu}</strong></div>
+                <div className="host-stat"><span>Available RAM</span><strong>{host.available_ram} GB</strong></div>
+                <p className="host-health"><CheckCircle2 size={14} /> Healthy</p>
+              </div>)}
+            </div>
+          </section>}
+
+          {page === "Virtual Machines" && <>
+            <section className="panel vm-panel">
+              <PanelHeader title="Create a Virtual Machine" subtitle="Configure and provision a new virtual server." />
+              <form onSubmit={createVM} className="vm-create-form">
+                <Field label="VM NAME"><input className="form-input" value={vmName} onChange={e => setVmName(e.target.value)} placeholder="Example: Ubuntu-Server-01" required /></Field>
+                <Field label="TENANT"><select className="form-input" value={tenantId} onChange={e => setTenantId(e.target.value)} required>
+                  <option value="">Select tenant</option>{tenants.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
+                </select></Field>
+                <Field label="vCPU CORES"><select className="form-input" value={vcpu} onChange={e => setVcpu(e.target.value)}>
+                  {[1, 2, 4, 8].map(n => <option key={n} value={n}>{n} vCPU</option>)}</select></Field>
+                <Field label="RAM"><select className="form-input" value={ram} onChange={e => setRam(e.target.value)}>
+                  {[1, 2, 4, 8, 16].map(n => <option key={n} value={n}>{n} GB</option>)}</select></Field>
+                <Field label="OPERATING SYSTEM"><select className="form-input" value={os} onChange={e => setOs(e.target.value)}>
+                  {OS_LIST.map(item => <option key={item}>{item}</option>)}</select></Field>
+                <Field label="ALLOCATION POLICY"><input className="form-input" value={policy} readOnly /></Field>
+                <div className="vm-form-actions"><button className="primary-button" disabled={busy || !tenants.length}><Plus size={16} /> {busy ? "Working..." : "Create Virtual Machine"}</button></div>
+              </form>
+            </section>
+            <VMTable vms={vms} actions onAction={vmAction} onMigrate={migrateVM} />
+          </>}
+
+          {page === "Tenants" && <section className="panel">
+            <PanelHeader title="Tenants" subtitle="Accounts registered in NimbusLab" />
+            <div className="table-wrap"><table><thead><tr><th>TENANT</th><th>TENANT ID</th><th>TOTAL VMS</th><th>RUNNING</th><th>STOPPED / TERMINATED</th></tr></thead>
+              <tbody>{tenants.map(t => {
+                const tenantVMs = vms.filter(v => String(v.tenant_id) === String(t.id));
+                return <tr key={t.id}><td><strong>{t.name}</strong></td><td className="vm-id">{t.id}</td>
+                  <td>{tenantVMs.length}</td><td>{tenantVMs.filter(v => v.status === "Running").length}</td>
+                  <td>{tenantVMs.filter(v => v.status !== "Running").length}</td></tr>;
+              })}{!tenants.length && <Empty colSpan={5} text="No tenants found." />}</tbody>
+            </table></div>
+          </section>}
+
+          {page === "Billing" && <BillingPage tenants={tenants} tenantId={tenantId}
+            setTenantId={setTenantId} billing={billing} onRefresh={() => loadPageData("Billing")} />}
+
+          {page === "Activity Logs" && <section className="panel">
+            <PanelHeader title="Activity Logs" subtitle="Recent virtual machine events from the database" />
+            <div className="table-wrap"><table><thead><tr><th>TIME</th><th>VM</th><th>EVENT</th><th>DETAILS</th></tr></thead>
+              <tbody>{events.map((event, index) => <tr key={event.id || `${event.vm_id}-${index}`}>
+                <td>{event.created_at ? new Date(event.created_at).toLocaleString() : "—"}</td>
+                <td><strong>{event.vm_name || event.vm_id || "Unknown VM"}</strong></td>
+                <td><span className="host-tag">{event.event_type}</span></td><td>{event.details || "—"}</td>
+              </tr>)}{!events.length && <Empty colSpan={4} text="No activity events recorded yet." />}</tbody>
+            </table></div>
+          </section>}
+
+          {page === "Settings" && <section className="panel settings-panel">
+            <PanelHeader title="Infrastructure Settings" subtitle="Manage the configuration used by NimbusLab." />
+            <div className="settings-block"><h3>VM Allocation Policy</h3><p>Choose how new virtual machines are assigned to physical hosts.</p>
+              <PolicyControl policy={policy} busy={busy} onChange={changePolicy} /></div>
+            <div className="settings-block"><h3>Billing Rates</h3><p>Current demo pricing used by the billing calculator.</p>
+              <div className="rate-grid"><div><strong>₹3</strong><span>per vCPU-hour</span></div><div><strong>₹0.50</strong><span>per GB-hour of RAM</span></div></div>
+            </div>
+            <div className="settings-block"><h3>System Information</h3><p>Frontend: React · Backend: Node.js / Express · Database: Neon PostgreSQL</p></div>
+          </section>}
+
+          <footer><span>NimbusLab · Mini IaaS Console</span><span>React · Node.js · Neon PostgreSQL</span></footer>
         </div>
       </main>
     </div>
   );
 }
 
-function MetricCard({ title, value, detail, icon: Icon, color }) {
-  return (
-    <div className="metric-card">
-      <div className="metric-top">
-        <span>{title}</span>
-        <div className={`metric-icon ${color}`}><Icon size={19} /></div>
-      </div>
-      <div className="metric-value">{value}</div>
-      <div className="metric-detail">{detail}</div>
-    </div>
-  );
+function Metric({ title, value, detail, icon: Icon }) {
+  return <div className="metric-card"><div className="metric-top"><span>{title}</span><div className="metric-icon blue"><Icon size={19} /></div></div>
+    <div className="metric-value">{value}</div><div className="metric-detail">{detail}</div></div>;
 }
-
-function ResourceBar({ label, value }) {
-  return (
-    <div className="resource-meter">
-      <div className="meter-label"><span>{label}</span><strong>{value}%</strong></div>
-      <div className="meter-track">
-        <div className={`meter-fill ${value >= 85 ? "high" : ""}`} style={{ width: `${value}%` }} />
-      </div>
-    </div>
-  );
+function PanelHeader({ title, subtitle }) {
+  return <div className="panel-header"><div><h3>{title}</h3><p>{subtitle}</p></div></div>;
 }
-
+function Field({ label, children }) { return <div className="form-field"><label className="field-label">{label}</label>{children}</div>; }
+function Empty({ colSpan, text }) { return <tr><td colSpan={colSpan} className="empty-row">{text}</td></tr>; }
+function Progress({ value }) {
+  const pct = Math.max(0, Math.min(100, Math.round(value)));
+  return <div className="meter-track"><div className="meter-fill" style={{ width: `${pct}%` }} /></div>;
+}
+function HostRow({ host, vmCount }) {
+  const cpu = host.total_vcpu ? Math.round(host.used_vcpu / host.total_vcpu * 100) : 0;
+  const ram = host.total_ram ? Math.round(host.used_ram / host.total_ram * 100) : 0;
+  return <div className="host-row"><div className="host-identity"><div className="host-icon"><Server size={18} /></div>
+    <div><strong>{host.name}</strong><span>{vmCount} virtual machines</span></div></div>
+    <div className="host-meters"><div className="resource-meter"><div className="meter-label"><span>CPU</span><strong>{cpu}%</strong></div><Progress value={cpu} /></div>
+      <div className="resource-meter"><div className="meter-label"><span>RAM</span><strong>{ram}%</strong></div><Progress value={ram} /></div></div>
+    <span className={`host-status ${cpu >= 85 || ram >= 85 ? "warning" : "healthy"}`}>{cpu >= 85 || ram >= 85 ? "High Load" : "Healthy"}</span>
+  </div>;
+}
+function PolicyControl({ policy, busy, onChange }) {
+  return <div className="policy-options">{["Best-Fit", "First-Fit"].map(value =>
+    <button key={value} className={`policy-option ${policy === value ? "selected" : ""}`} disabled={busy}
+      onClick={() => onChange(value)}><span className="radio-dot" /><span><strong>{value}</strong>
+        <small>{value === "Best-Fit" ? "Minimize resource wastage" : "Select first available host"}</small></span>
+      {policy === value && <CheckCircle2 size={17} />}</button>)}</div>;
+}
+function VMTable({ vms, search, setSearch, compact = false, actions = false, onAction, onMigrate }) {
+  return <section className="panel vm-panel"><div className="panel-header"><div><h3>{compact ? "Virtual Machines" : "Existing Virtual Machines"}</h3>
+    <p>{vms.length} instances</p></div>{compact && <div className="search-box"><Search size={16} /><input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search VMs..." /></div>}</div>
+    <div className="table-wrap"><table><thead><tr><th>INSTANCE</th><th>TENANT</th><th>HOST</th><th>RESOURCES</th><th>OPERATING SYSTEM</th><th>STATUS</th>{actions && <th>ACTIONS</th>}</tr></thead>
+      <tbody>{vms.map(vm => <tr key={vm.id}><td><div className="vm-name">{vm.name}</div><div className="vm-id">{vm.id}</div></td>
+        <td>{vm.tenant_name || "Unknown"}</td><td><span className="host-tag">{vm.host_name || "Unassigned"}</span></td>
+        <td>{vm.vcpu} vCPU · {vm.ram_gb} GB</td><td>{vm.os}</td><td><span className={`vm-status ${vm.status.toLowerCase()}`}>
+          {vm.status === "Running" ? <CheckCircle2 size={14} /> : <CirclePause size={14} />}{vm.status}</span></td>
+        {actions && <td><div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+          {vm.status === "Running" && <><button className="subtle-button" onClick={() => onMigrate(vm)}>Migrate</button><button className="subtle-button" onClick={() => onAction(vm, "stop")}>Stop</button></>}
+          {vm.status === "Stopped" && <button className="subtle-button" onClick={() => onAction(vm, "start")}>Start</button>}
+          {vm.status !== "Terminated" && <button className="subtle-button" onClick={() => onAction(vm, "terminate")}>Terminate</button>}
+        </div></td>}</tr>)}{!vms.length && <Empty colSpan={actions ? 7 : 6} text="No virtual machines found." />}</tbody>
+    </table></div>
+  </section>;
+}
+function BillingPage({ tenants, tenantId, setTenantId, billing, onRefresh }) {
+  return <><section className="panel billing-select"><Field label="SELECT TENANT"><select className="form-input" value={tenantId} onChange={e => setTenantId(e.target.value)}>
+    {tenants.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}</select></Field>
+    <button className="subtle-button" onClick={onRefresh}><RefreshCw size={15} /> Refresh bill</button></section>
+    {!billing ? <section className="panel"><p>Select a tenant to view billing.</p></section> : <>
+      <section className="metric-grid"><Metric title="Total Bill" value={money(billing.total_bill)} detail="Total tenant charges" icon={CreditCard} />
+        <Metric title="CPU Charges" value={money(billing.cpu_cost)} detail="₹3 per vCPU-hour" icon={Cpu} />
+        <Metric title="RAM Charges" value={money(billing.ram_cost)} detail="₹0.50 per GB-hour" icon={MemoryStick} />
+        <Metric title="Total VMs" value={billing.total_vms} detail="All provisioned instances" icon={Monitor} /></section>
+      <section className="panel vm-panel"><PanelHeader title="VM Billing Details" subtitle="Individual virtual machine usage and charges" />
+        <p className="billing-currency">Currency: {billing.currency}</p><div className="table-wrap"><table><thead><tr><th>INSTANCE</th><th>STATUS</th><th>RUNNING TIME</th><th>CPU COST</th><th>RAM COST</th><th>TOTAL COST</th></tr></thead>
+          <tbody>{(billing.vms || []).map(vm => <tr key={vm.id}><td><strong>{vm.name}</strong><div className="vm-id">{vm.id}</div></td><td>{vm.status}</td>
+            <td>{duration(vm.running_seconds)}</td><td>{money(vm.cpu_cost)}</td><td>{money(vm.ram_cost)}</td><td><strong>{money(vm.total_cost)}</strong></td></tr>)}
+            {!billing.vms?.length && <Empty colSpan={6} text="No VM billing records." />}</tbody></table></div>
+      </section>
+      <section className="panel settings-panel"><PanelHeader title="Billing Rates" subtitle="Current resource usage pricing" />
+        <div className="rate-grid"><div><strong>₹3</strong><span>per vCPU-hour</span></div><div><strong>₹0.50</strong><span>per GB-hour</span></div></div>
+        <p>Charges are calculated from recorded VM running time. Terminated VMs retain charges for their previous runtime.</p>
+      </section>
+    </>}</>;
+}
 export default App;

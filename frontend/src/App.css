@@ -815,3 +815,72 @@ footer {
     flex-direction: column;
   }
 }
+
+
+
+
+.vm-create-form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 22px;
+  padding: 24px 0;
+}
+
+.form-field {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.form-input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 12px 14px;
+  border: 1px solid #dfe3eb;
+  border-radius: 8px;
+  background: white;
+  color: #222;
+  font-size: 14px;
+  outline: none;
+}
+
+.form-input:focus {
+  border-color: #647bdb;
+}
+
+.vm-form-actions {
+  grid-column: 1 / -1;
+}
+
+@media (max-width: 650px) {
+  .vm-create-form {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Additional styles for the completed Hosts, Tenants, Billing, Activity Logs and Settings pages */
+.loading-screen { padding: 48px; text-align: center; color: #64748b; }
+.host-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 18px; }
+.host-card { border: 1px solid #e7eaf0; border-radius: 14px; padding: 20px; background: #fff; }
+.host-card-top, .host-stat, .billing-select { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.host-card h3 { margin: 16px 0 4px; }
+.host-card p { color: #778397; margin: 0 0 16px; }
+.host-stat { margin: 14px 0 7px; font-size: 13px; color: #64748b; }
+.host-stat strong { color: #172033; }
+.host-health { display: flex; align-items: center; gap: 6px; color: #21865b !important; margin-top: 18px !important; }
+.settings-panel { padding: 24px; }
+.settings-block { border-top: 1px solid #edf0f4; padding: 22px 0; }
+.settings-block h3 { margin: 0 0 7px; }
+.settings-block p, .billing-currency { color: #778397; font-size: 14px; }
+.rate-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 14px; margin: 18px 0; }
+.rate-grid > div { border: 1px solid #e7eaf0; border-radius: 12px; padding: 18px; display: flex; flex-direction: column; gap: 5px; }
+.rate-grid strong { font-size: 24px; }
+.rate-grid span { color: #778397; font-size: 13px; }
+.billing-select { margin-bottom: 18px; padding: 18px 22px; }
+.billing-select .form-field { flex: 1; max-width: 360px; }
+.billing-currency { margin: 0 0 12px; }
+.host-card .meter-track { margin: 7px 0 15px; }
+@media (max-width: 700px) {
+  .billing-select { align-items: stretch; flex-direction: column; }
+  .billing-select .form-field { max-width: none; }
+}
