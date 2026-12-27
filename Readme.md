@@ -1,425 +1,193 @@
-from pathlib import Path
+# NimbusLab — Mini IaaS Console
 
-out = Path("/mnt/data/NimbusLab_Documentation")
-out.mkdir(parents=True, exist_ok=True)
+NimbusLab is a web console for exploring infrastructure-as-a-service resource management. It models hosts, tenants and virtual machines as PostgreSQL records. Users can allocate simulated VMs, change their lifecycle state, move their assignments between hosts and view usage charges.
 
-readme = """# NimbusLab — Mini IaaS Cloud Console
+The project addresses the need to demonstrate how placement, capacity accounting and usage metering interact in a small cloud environment. It does not launch guest operating systems or migrate real workloads.
 
-NimbusLab is a **Mini Infrastructure-as-a-Service (IaaS) management console** built to demonstrate how a small cloud infrastructure can manage physical hosts and virtual-machine (VM) workloads.
+## Implemented features
 
-The application provides a web dashboard for monitoring host capacity, creating and managing VMs, selecting placement policies, migrating workloads between hosts, viewing activity history, and estimating usage-based charges.
-
-> **Scope note:** NimbusLab is currently a cloud-management prototype. VM provisioning, lifecycle operations, and migration are represented through application logic, database records, and resource accounting. It does not currently launch guest operating systems or perform hypervisor-level VM migration.
-
-## Features
-
-- Infrastructure dashboard for host and VM overview.
-- Physical host CPU and RAM capacity/allocation monitoring.
-- VM creation and host placement.
+- Overview with host capacity, allocated resources and VM search.
+- Host inventory and CPU/RAM utilization.
+- VM creation with tenant, vCPU, RAM and OS selection.
 - First-Fit and Best-Fit placement policies.
-- VM start, stop, and terminate operations.
-- VM migration between hosts, subject to target capacity.
-- Tenant information and workload overview.
-- Usage-based billing based on recorded VM running time.
-- Activity logs for VM events.
-- Infrastructure settings for allocation policy.
-- Single-command local startup: the backend starts the Vite frontend.
+- Start, stop, terminate and migration for eligible VM states.
+- Tenant creation and per-tenant VM counts.
+- Tenant billing based on recorded running time.
+- Recent VM activity and infrastructure settings.
+- A separate admin control-center component at `/admin` when the host serves the SPA entry for that path.
 
-## Technology stack
+See [ARCHITECTURE.md](ARCHITECTURE.md) for workflows, data structures and limitations.
 
-| Layer | Technology |
+## Technology
+
+| Layer | Implementation |
 |---|---|
-| Frontend | React, Vite, JavaScript, CSS |
-| Icons | lucide-react |
-| Backend | Node.js, Express |
-| Database | Supabase PostgreSQL |
-| Database access | `pg` |
-| API | REST |
+| UI | React, Vite, JavaScript, CSS, lucide-react |
+| API | Node.js, Express, JSON over HTTP |
+| Persistence | PostgreSQL through the `pg` pool |
+| Configuration | dotenv on the backend, Vite environment variables on the frontend |
 
-## Architecture
-
-```mermaid
-flowchart TB
-    USER[Administrator / User]
-    subgraph FRONTEND["Frontend — React + Vite"]
-        UI[Dashboard and application pages]
-        HTTP[HTTP requests]
-        UI --> HTTP
-    end
-    subgraph BACKEND["Backend — Node.js + Express"]
-        API[REST API routes]
-        LOGIC[Placement, lifecycle, migration and billing logic]
-        PG[PostgreSQL connection pool using pg]
-        API --> LOGIC --> PG
-        START[Starts Vite in local development]
-    end
-    subgraph DATABASE["Supabase PostgreSQL"]
-        HOSTS[(hosts)]
-        VMS[(vms)]
-        EVENTS[(vm_events)]
-        TENANTS[(Tenant)]
-        SETTINGS[(system_settings)]
-    end
-    USER --> UI
-    HTTP <-->|HTTP / JSON| API
-    PG --> HOSTS
-    PG --> VMS
-    PG --> EVENTS
-    PG --> TENANTS
-    PG --> SETTINGS
-    START -. starts .-> UI
-```
-
-See [ARCHITECTURE.md](./ARCHITECTURE.md) for detailed component responsibilities and workflows.
-
-## Local setup
-
-### Prerequisites
-
-- Node.js and npm
-- Access to the project's Supabase PostgreSQL database
-
-### 1. Install backend dependencies
-
-```powershell
-cd backend
-npm install
-```
-
-### 2. Configure environment variables
-
-Create `backend/.env` with the environment variables expected by the backend:
-
-```env
-DATABASE_URL=your_supabase_postgresql_connection_string
-PORT=5000
-```
-
-Keep real credentials private. Do not commit `.env` to GitHub. Ensure it is included in `.gitignore`.
-
-### 3. Install frontend dependencies
-
-```powershell
-cd ../frontend
-npm install
-```
-
-### 4. Start NimbusLab
-
-Open a terminal in the backend directory and run:
-
-```powershell
-node server.js
-```
-
-The backend starts the frontend development server automatically.
-
-- Frontend: http://localhost:5173/
-- Backend: http://localhost:5000/
-
-If Vite is already running in another terminal, stop that process before starting the backend to avoid a Vite command-lock conflict.
-
-## Demo configuration
-
-The current demo billing rates are:
-
-- **CPU:** ₹3 per vCPU-hour
-- **RAM:** ₹0.50 per GB-hour
-
-Charges are calculated from recorded VM running time. Terminated VMs retain charges for their previously recorded runtime.
-
-The demo environment has four configured physical hosts. Consult the current database configuration for the exact host capacities and allocations.
-
-## Main API endpoints
-
-The backend exposes the following endpoints. Refer to `backend/server.js` for exact request and response schemas.
-
-| Method | Endpoint | Purpose |
-|---|---|---|
-| `GET` | `/health` | Backend health check |
-| `GET` | `/api/db-test` | Database connectivity check |
-| `GET` | `/api/hosts` | List physical hosts and resource usage |
-| `GET` | `/api/vms` | List virtual machines |
-| `GET` | `/api/tenants` | List tenants |
-| `GET` | `/api/policy` | Read current allocation policy |
-| `PATCH` | `/api/policy` | Update allocation policy |
-| `POST` | `/api/vms` | Create a VM |
-| `PATCH` | `/api/vms/:id` | Perform a VM lifecycle action |
-| `POST` | `/api/vms/:id/migrate` | Migrate a VM to another host |
-| `GET` | `/api/tenants/:id/bill` | Retrieve tenant billing details |
-
-Activity-log and database-inspection endpoints may also be present; check `backend/server.js` for their exact paths.
-
-## VM placement policies
-
-- **First-Fit:** chooses the first eligible host in the backend's configured ordering that has enough available CPU and RAM.
-- **Best-Fit:** chooses an eligible host using the backend's resource-waste scoring logic.
-
-Both policies check available host capacity before placing a VM.
-
-## Repository structure
+## Repository layout
 
 ```text
 NimbusLab/
 ├── backend/
-│   ├── server.js
-│   ├── package.json
-│   └── .env                 # local only; never commit
+│   ├── server.js          # Express routes and business logic
+│   ├── setup.js           # Schema creation and seed data
+│   └── package.json
 ├── frontend/
+│   ├── index.html
+│   ├── vite.config.js
+│   ├── admin.jsx          # Separate copy, not imported by the app
+│   ├── public/
 │   ├── src/
-│   │   ├── App.jsx
+│   │   ├── main.jsx       # React entry
+│   │   ├── App.jsx        # Console pages and API calls
+│   │   ├── admin.jsx      # Admin component imported by App
 │   │   ├── App.css
-│   │   └── ...
-│   ├── package.json
-│   └── ...
+│   │   ├── admin.css
+│   │   ├── index.css
+│   │   └── assets/
+│   └── package.json
 ├── README.md
 └── ARCHITECTURE.md
 ```
 
-The exact repository may contain additional components and configuration files.
+Lockfiles are present in both packages. The repository also contains a backend ZIP and tracked dependency files. Use the package manifests and lockfiles for installation.
 
-## Suggested demo flow
+## Local setup on Windows
 
-1. Show the infrastructure dashboard and physical host capacity.
-2. Create a VM using First-Fit or Best-Fit.
-3. Show the VM in the VM list and the host resource allocation.
-4. Start, stop, and terminate a VM.
-5. Migrate a running VM to a host with sufficient capacity.
-6. Show the corresponding activity log entries.
-7. Open tenant billing and explain the CPU and RAM rates.
-8. Change the allocation policy in Infrastructure Settings.
+Install Node.js and npm. The locked Vite version requires Node.js ^20.19.0 or >=22.12.0. You need an accessible PostgreSQL database and permission to create the application tables if initializing a fresh database.
 
-## Security
-
-- Never commit `.env`, database passwords, API keys, or access tokens.
-- Use environment variables for database credentials.
-- Keep Supabase credentials private.
-- The Vite development server is for local development, not production hosting.
-
-## Project status and future scope
-
-NimbusLab demonstrates key IaaS management workflows: resource-aware VM placement, lifecycle state management, migration accounting, event history, and usage-based billing.
-
-Potential future improvements include real hypervisor integration, authentication and authorization, production deployment, stronger monitoring, and production-grade security.
-
-## License
-
-Add the license selected for this repository. If no license has been selected, all rights remain with the copyright holder by default.
-"""
-
-architecture = """# NimbusLab — System Architecture
-
-## 1. Overview
-
-NimbusLab is organized into three main layers:
-
-1. **Presentation layer:** React frontend served by Vite.
-2. **Application layer:** Node.js and Express REST API.
-3. **Data layer:** Supabase PostgreSQL, accessed by the backend through the `pg` package.
-
-The frontend sends HTTP requests to the backend. The backend processes VM placement, lifecycle, migration, activity, and billing operations, then reads or updates persistent records in PostgreSQL.
-
-## 2. High-level architecture diagram
-
-```mermaid
-flowchart TB
-    USER[Administrator]
-    subgraph FRONTEND["Frontend — React + Vite"]
-        DASH[Dashboard]
-        HOSTS[Hosts page]
-        VMS[Virtual Machines page]
-        TENANTS[Tenants page]
-        BILL[Billing page]
-        ACTIVITY[Activity Logs page]
-        SETTINGS[Infrastructure Settings page]
-        CLIENT[HTTP API calls]
-        DASH --> CLIENT
-        HOSTS --> CLIENT
-        VMS --> CLIENT
-        TENANTS --> CLIENT
-        BILL --> CLIENT
-        ACTIVITY --> CLIENT
-        SETTINGS --> CLIENT
-    end
-
-    subgraph BACKEND["Backend — Node.js + Express"]
-        API[REST API routes]
-        PLACEMENT[First-Fit / Best-Fit placement]
-        LIFECYCLE[Start / Stop / Terminate]
-        MIGRATION[VM migration]
-        BILLING[Running-time metering and billing]
-        EVENTLOG[Activity event handling]
-        POOL[PostgreSQL connection pool — pg]
-        API --> PLACEMENT
-        API --> LIFECYCLE
-        API --> MIGRATION
-        API --> BILLING
-        API --> EVENTLOG
-        PLACEMENT --> POOL
-        LIFECYCLE --> POOL
-        MIGRATION --> POOL
-        BILLING --> POOL
-        EVENTLOG --> POOL
-    end
-
-    subgraph DATABASE["Supabase PostgreSQL"]
-        HOST[(hosts)]
-        VM[(vms)]
-        TENANT[(Tenant)]
-        EVENT[(vm_events)]
-        SETTING[(system_settings)]
-    end
-
-    USER --> FRONTEND
-    CLIENT <-->|HTTP / JSON| API
-    POOL --> HOST
-    POOL --> VM
-    POOL --> TENANT
-    POOL --> EVENT
-    POOL --> SETTING
-```
-
-## 3. Component responsibilities
-
-| Component | Responsibility |
-|---|---|
-| React frontend | Displays dashboard, hosts, VMs, tenants, billing, activity logs, and settings |
-| Express API | Receives frontend requests and returns JSON responses |
-| Placement logic | Selects a suitable physical host using First-Fit or Best-Fit |
-| Lifecycle logic | Changes VM state and updates host resource accounting |
-| Migration logic | Checks target capacity and transfers the VM's resource allocation |
-| Billing logic | Calculates CPU and RAM charges using recorded running time |
-| Event handling | Records and exposes VM activity history |
-| `pg` connection pool | Executes SQL queries against Supabase PostgreSQL |
-| PostgreSQL tables | Persist hosts, VMs, tenants, events, and system settings |
-
-## 4. Database entities
-
-The application uses these existing database tables:
-
-- **`hosts`** — physical host capacity and allocated CPU/RAM.
-- **`vms`** — VM configuration, tenant, assigned host, status, and runtime information.
-- **`"Tenant"`** — tenant records.
-- **`vm_events`** — VM event type and event details.
-- **`system_settings`** — infrastructure configuration, including the allocation policy.
-
-The exact columns, types, constraints, and relationships are defined by the current Supabase database schema.
-
-## 5. VM creation and placement workflow
-
-```mermaid
-flowchart TD
-    A[User submits Create VM form]
-    B[Frontend sends POST /api/vms]
-    C[Backend validates request]
-    D[Read allocation policy and host capacity]
-    E{Eligible host available?}
-    F[Return capacity error]
-    G{Configured policy}
-    H[First-Fit: choose first eligible host]
-    I[Best-Fit: choose eligible host with best-fit score]
-    J[Update host resource allocation]
-    K[Insert VM record]
-    L[Record CREATED event]
-    M[Return VM details and allocated host]
-    A --> B --> C --> D --> E
-    E -- No --> F
-    E -- Yes --> G
-    G --> H
-    G --> I
-    H --> J
-    I --> J
-    J --> K --> L --> M
-```
-
-### First-Fit
-
-The backend checks eligible hosts in its configured ordering and selects the first host with sufficient available CPU and RAM.
-
-### Best-Fit
-
-The backend evaluates eligible hosts using its resource-waste scoring logic and selects the host with the best score.
-
-Both strategies enforce the available CPU and RAM capacity checks before placement.
-
-## 6. VM lifecycle workflow
-
-- **Start:** checks available capacity on the VM's assigned host, allocates resources, and changes the VM state to Running.
-- **Stop:** releases allocated resources, records the running period, and changes the VM state.
-- **Terminate:** releases resources if the VM is running, records runtime, and marks the VM Terminated.
-
-These operations update application state and database resource accounting.
-
-## 7. VM migration workflow
-
-```mermaid
-flowchart TD
-    A[Request VM migration]
-    B[Identify source and target hosts]
-    C[Check target host CPU and RAM capacity]
-    D{Enough capacity?}
-    E[Reject migration]
-    F[Release allocation from source host]
-    G[Allocate resources on target host]
-    H[Update VM assigned host]
-    I[Record MIGRATED event]
-    J[Return migration result]
-    A --> B --> C --> D
-    D -- No --> E
-    D -- Yes --> F --> G --> H --> I --> J
-```
-
-**Prototype limitation:** migration currently transfers database assignment and resource accounting. It does not move a running guest operating system through a hypervisor.
-
-## 8. Billing model
-
-The current demo rates are:
-
-| Resource | Rate |
-|---|---:|
-| vCPU | ₹3 per vCPU-hour |
-| RAM | ₹0.50 per GB-hour |
-
-The calculation is:
-
-```text
-CPU charge = vCPU × running hours × ₹3
-RAM charge = RAM in GB × running hours × ₹0.50
-Total charge = CPU charge + RAM charge
-```
-
-Billing uses recorded VM running time. Terminated VMs retain charges for their previous runtime.
-
-## 9. Activity logging
-
-VM operations generate events such as:
-
-- `CREATED`
-- `START`
-- `STOP`
-- `TERMINATE`
-- `MIGRATED`
-
-The event history is stored in `vm_events` and displayed in the Activity Logs page.
-
-## 10. Local development startup
-
-From the backend directory, run:
+From the repository root in PowerShell
 
 ```powershell
-node server.js
+Set-Location backend
+npm.cmd ci
 ```
 
-The Express backend listens on port `5000` and starts the Vite frontend on port `5173`.
+Create `backend/.env` locally with your own connection details. The following values are placeholders
 
-- Frontend: http://localhost:5173/
-- Backend: http://localhost:5000/
+```dotenv
+DATABASE_URL=postgresql://USER:PASSWORD@HOST:PORT/DATABASE
+PORT=5000
+```
 
-If Vite is already running in another terminal, stop that process before starting the backend to avoid a Vite command-lock conflict.
-"""
+Use the connection settings required by your PostgreSQL provider. Do not publish the file. The API reads `DATABASE_URL` and defaults `PORT` to 5000.
 
-(out / "README.md").write_text(readme, encoding="utf-8")
-(out / "ARCHITECTURE.md").write_text(architecture, encoding="utf-8")
+For a **new, disposable database**, initialize the tables and seed rows from the backend directory
 
-print(f"Created {out / 'README.md'}")
-print(f"Created {out / 'ARCHITECTURE.md'}")
+```powershell
+node setup.js
+```
+
+This script creates missing tables and inserts a sample tenant, four hosts and the default allocation setting using conflict handling. It writes to the configured database. It does not migrate existing tables to match the definitions. Inspect the target database before running it.
+
+Install and start the frontend in a second terminal from the repository root
+
+```powershell
+Set-Location frontend
+npm.cmd ci
+npm.cmd run dev
+```
+
+In the backend terminal, from `backend`
+
+```powershell
+npm.cmd start
+```
+
+Open the URL printed by Vite, normally http://localhost:5173. The API defaults to http://localhost:5000. The backend does not start Vite automatically.
+
+The frontend defaults to the local API. To use a different API, create `frontend/.env.local` before starting Vite
+
+```dotenv
+VITE_API_URL=http://localhost:5000
+```
+
+The URL is included in the client build. Restart Vite after changing it.
+
+PowerShell examples use npm.cmd to avoid npm.ps1 execution-policy differences. Other frontend scripts are `npm run build`, `npm run preview` and `npm run lint`. The backend `test` script is a placeholder that exits with an error. No automated test suite is configured in the manifests.
+
+## API overview
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/` | Backend text response |
+| GET | `/health` | Process health response |
+| GET | `/api/db-test` | Query database time |
+| GET | `/api/db-tables` | List public table names |
+| GET | `/api/db-schema` | List column names and types for Tenant and User, if present |
+| GET | `/api/hosts` | Host capacity and available resources |
+| GET | `/api/tenants` | List tenants |
+| POST | `/api/tenants` | Create a tenant with `name` |
+| GET | `/api/policy` | Read allocation policy |
+| PATCH | `/api/policy` | Set `policy` to `First-Fit` or `Best-Fit` |
+| GET | `/api/vms` | List VMs with host and tenant names |
+| POST | `/api/vms` | Create a VM |
+| PATCH | `/api/vms/:id` | Apply `action` of `start`, `stop` or `terminate` |
+| POST | `/api/vms/:id/migrate` | Move assignment to `target_host_id` |
+| GET | `/api/tenants/:id/bill` | Calculate charges for a tenant ID |
+| GET | `/api/events` | List up to 200 recent VM events |
+
+Create a VM with a JSON body containing `name`, `tenant_id`, integer `vcpu`, integer `ram_gb` and `os`. Supported OS labels are Ubuntu 22.04, Ubuntu 24.04, Debian 12 and Windows Server 2022. These are labels in the simulation.
+
+## Using the console
+
+1. Open Tenants and create a tenant if needed.
+2. Select a placement policy in Settings or Overview.
+3. Open Virtual Machines, enter a name and select the tenant, resources and OS.
+4. Create the VM. The API selects a host with enough available CPU and RAM and records the VM as Running.
+5. Use the row actions to stop or terminate a VM. A stopped VM can start again if its assigned host has capacity. A terminated VM cannot restart.
+6. For a running VM, Migrate prompts for a destination host ID. The destination must differ from the current host and have enough capacity.
+7. Review Hosts, Activity Logs and Billing for the resulting records.
+
+### Placement and resource accounting
+
+First-Fit selects the first eligible host in ID order. Best-Fit minimizes the sum of remaining CPU and RAM fractions after placement. Both compare requests against stored total minus used resources. Creation and migration update host counters in database transactions. Stopping or terminating a running VM releases its allocation.
+
+### Billing
+
+CPU costs ₹3 per vCPU-hour and RAM costs ₹0.50 per GB-hour. The bill combines stored running seconds with elapsed time for currently running VMs. Stopped and terminated VMs retain previously accumulated charges. Amounts are rounded to two decimal places in responses, so independently rounded components can differ from a rounded total.
+
+### Tenant management
+
+Tenants can be created and selected for VM creation and billing. The console lists workloads by tenant. Tenant selection and per-tenant billing are application data organization features. They do not establish authenticated tenant isolation.
+
+## Deployment
+
+The frontend can be built with `npm run build` in `frontend` and served from `frontend/dist`. On Vercel, set the project root to `frontend`, use the Vite preset and set `VITE_API_URL` to the deployed backend base URL before building. The repository has no Vercel rewrite configuration. A direct request to `/admin` requires the host to serve the SPA entry for that path.
+
+For Azure App Service, deploy the backend package, install its dependencies and use `npm start` as the startup command. Configure `DATABASE_URL` in the service environment and use the platform-provided port when applicable. Provision the PostgreSQL schema separately. The repository does not contain an Azure deployment workflow.
+
+## Screenshots
+
+| View | Screenshot |
+|---|---|
+| Overview | Add dashboard screenshot here |
+| Virtual Machines | Add VM management screenshot here |
+| Billing | Add tenant billing screenshot here |
+
+## Limitations and future work
+
+- VM operations are simulated database updates. Hypervisor integration is future work.
+- The source does not establish an authenticated tenant identity model. Tenant isolation and production security have not been verified.
+- Host health labels are derived from utilization thresholds.
+- Billing uses stored runtime counters rather than replaying events. Historical counter accuracy depends on the data.
+- The admin path depends on deployment routing. Automated end-to-end tests and deployment automation are future work.
+
+## DOCUMENTATION MAINTENANCE RULES
+
+- Every new feature must be documented in README.md and ARCHITECTURE.md wherever relevant.
+- Every modification to an existing feature must update its corresponding documentation.
+- Every new or modified API endpoint must be documented.
+- Every database schema or query-related structural change must be reflected in ARCHITECTURE.md.
+- Every change to VM allocation, lifecycle, migration or billing logic must update the relevant architecture sections.
+- Every dependency or environment variable change must update setup instructions.
+- Every deployment configuration change must update deployment documentation.
+- Never document a feature as completed unless it is implemented.
+- Never invent API endpoints, database tables, algorithms, configurations or test results.
+- Clearly distinguish implemented features from planned features.
+- Do not delete existing useful documentation without a reason.
+- Keep documentation consistent with the actual source code.
+- Before completing any coding task, check whether README.md or ARCHITECTURE.md needs updating.
